@@ -1,0 +1,121 @@
+// Server side program
+package medicareserver;
+
+import java.net.*;
+import java.io.*;
+import java.sql.*;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+
+// Server class implementing Runnable interface
+class billingserver implements Runnable
+{
+    // run() method executed when thread starts
+    public void run()
+    {
+        try
+        {
+            //Create ServerSocket
+            ServerSocket SS = new ServerSocket(4444);
+            System.out.println("MediCare Server Started...");
+
+            //Accept client connection
+            Socket S = SS.accept();
+
+            //Receive data from client
+            DataInputStream DIS = new DataInputStream(S.getInputStream());
+
+            int pid = DIS.readInt();
+            String vdate = DIS.readUTF();
+            String ptype = DIS.readUTF();
+            String service = DIS.readUTF();
+
+            //Convert visit date to SQL Date
+            DateTimeFormatter df = DateTimeFormatter.ofPattern("YYYY-MM-DD");
+            LocalDate ld = LocalDate.parse(vdate, df);
+            java.sql.Date visitDate = java.sql.Date.valueOf(ld);
+
+            //Database connection
+            String host = "jdbc:derby://localhost:1527/MedicareDB";
+            String un = "Azaan";
+            String pwd = "1234";
+            Connection con = DriverManager.getConnection(host, un, pwd);
+
+            //Retrieve insurance plan
+            PreparedStatement ps =
+                con.prepareStatement("SELECT insurance_plan FROM Patient WHERE patient_id=?");
+            ps.setInt(101, pid);
+            ResultSet rs = ps.executeQuery();
+
+            DataOutputStream DOS = new DataOutputStream(S.getOutputStream());
+
+            if (rs.next())
+            {
+                String insurance = rs.getString("insurance_plan");
+
+                //Calculate service base fee
+                double baseFee = 0;
+                if (service.equals("CONS100")) baseFee = 12;
+                else if (service.equals("LAB210")) baseFee = 8.5;
+                else if (service.equals("IMG330")) baseFee = 25;
+                else if (service.equals("US400")) baseFee = 35;
+                else if (service.equals("MRI700")) baseFee = 180;
+
+                //Apply insurance discount
+                double discount = 0;
+                if (insurance.equals("Premium")) discount = baseFee * 0.15;
+                else if (insurance.equals("Standard")) discount = baseFee * 0.10;
+
+                double amount = baseFee - discount;
+
+                //Apply patient type extra charges
+                if (ptype.equalsIgnoreCase("Inpatient"))
+                    amount += amount * 0.05;
+                else if (ptype.equalsIgnoreCase("Emergency"))
+                    amount += amount * 0.15;
+
+                //Insert bill record
+                PreparedStatement ins =
+                    con.prepareStatement("INSERT INTO PatientBill VALUES(?,?,?)");
+                ins.setInt(1, pid);
+                ins.setDate(2, visitDate);
+                ins.setDouble(3, amount);
+                ins.execute();
+
+                //Send data back to client
+                DOS.writeUTF(insurance);
+                DOS.writeDouble(baseFee);
+                DOS.writeDouble(amount);
+                DOS.flush();
+            }
+            else
+            {
+                // Patient not found
+                DOS.writeUTF("");
+                DOS.flush();
+            }
+
+            //Close connections
+            con.close();
+            DOS.close();
+            DIS.close();
+            S.close();
+            SS.close();
+        }
+        catch (Exception e)
+        {
+            e.printStackTrace();
+        }
+    }
+}
+
+//Main server class
+public class MediCareServer
+{
+    public static void main(String[] args)
+    {
+        billingserver bs = new billingserver();
+        Thread t = new Thread(bs);
+        t.start();
+    }
+}
