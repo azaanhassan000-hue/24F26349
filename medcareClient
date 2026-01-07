@@ -1,0 +1,79 @@
+// Client side program
+package medicareclient;
+
+import java.net.*;
+import java.io.*;
+import java.util.Scanner;
+
+// Client class implementing Runnable 
+class patientbilling implements Runnable
+{
+    
+    public void run()
+    {
+        try
+        {
+            //Accept input from billing staff
+            Scanner sc = new Scanner(System.in);
+            System.out.println("Enter Patient ID, Visit Date, Patient Type, Service Code");
+
+            int pid = sc.nextInt();          // Patient ID
+            String vdate = sc.next();        // Visit Date
+            String ptype = sc.next();        // Patient Type (Outpatient/Inpatient/Emergency)
+            String service = sc.next();      // Service Code
+
+            //Create socket connection to server
+            Socket S = new Socket("localhost", 4444);
+
+            //Create output stream to send data to server
+            DataOutputStream DOS = new DataOutputStream(S.getOutputStream());
+            DOS.writeInt(pid);
+            DOS.writeUTF(vdate);
+            DOS.writeUTF(ptype);
+            DOS.writeUTF(service);
+            DOS.flush();
+
+            //Create input stream to receive data from server
+            DataInputStream DIS = new DataInputStream(S.getInputStream());
+
+            // Receive insurance plan
+            String insurance = DIS.readUTF();
+
+            if (insurance.equals(""))
+            {
+                System.out.println("No such patient exists");
+            }
+            else
+            {
+                double baseFee = DIS.readDouble();
+                double finalAmount = DIS.readDouble();
+
+                //Display billing details
+                System.out.println("Patient ID       : " + pid);
+                System.out.println("Insurance Plan   : " + insurance);
+                System.out.println("Service Fee      : " + baseFee);
+                System.out.println("Final Bill Amount: " + finalAmount);
+            }
+
+            //Close connections
+            DOS.close();
+            DIS.close();
+            S.close();
+        }
+        catch (Exception e)
+        {
+            e.printStackTrace();
+        }
+    }
+}
+
+//Main client class
+public class MediCareClient
+{
+    public static void main(String[] args)
+    {
+        patientbilling pb = new patientbilling();
+        Thread t = new Thread(pb);
+        t.start();
+    }
+}
